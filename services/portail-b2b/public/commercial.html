@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Surfwear · Commercial</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">Surf<span>wear</span></div>
+  <div class="role">Commercial</div>
+  <div class="who"><span id="who-name"></span><button id="logout" class="ghost sm">Déconnexion</button></div>
+</header>
+
+<main>
+  <div class="grid">
+    <section class="card">
+      <h2>État du stock</h2>
+      <p class="sub">Lecture seule. Le stock réservé est déjà promis à une boutique.</p>
+      <table>
+        <thead><tr><th>Article</th><th class="num">Physique</th><th class="num">Réservé</th><th class="num">Disponible</th><th>À venir</th></tr></thead>
+        <tbody id="stock"></tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>Alertes stock</h2>
+      <p class="sub">Événements <span class="mono">stock.low</span> reçus via RabbitMQ.</p>
+      <ul id="alerts" class="alerts"></ul>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>Commandes de toutes les boutiques</h2>
+    <p class="sub">Plus de prise de commande par téléphone : les boutiques commandent sur le portail, le commercial suit.</p>
+    <table>
+      <thead><tr><th>N°</th><th>Boutique</th><th>Date</th><th>Contenu</th><th>Statut</th><th>Bon de livraison</th></tr></thead>
+      <tbody id="orders"></tbody>
+    </table>
+  </section>
+</main>
+
+<script src="/common.js"></script>
+<script>
+async function refresh() {
+  const s = await loadNames();
+  if (s.ok) $('stock').innerHTML = s.body.articles.map((a) => `<tr>
+      <td>${a.name}</td><td class="num">${a.physical}</td><td class="num">${a.reserved}</td>
+      <td class="num ${a.available < a.alert_threshold ? 'low' : ''}">${a.available}</td>
+      <td class="muted">${a.incoming > 0 ? `${a.incoming} le ${a.incoming_date}` : '—'}</td>
+    </tr>`).join('');
+
+  const o = await api('/api/orders');
+  if (o.ok) $('orders').innerHTML = o.body.map((x) => `<tr>
+      <td class="mono">#${x.id}</td><td>${x.boutique_id}</td><td class="muted">${x.created_at}</td><td>${lineText(x.lines)}</td>
+      <td>${x.status === 'SHIPPED' ? '<span class="pill done">Expédiée</span>' : '<span class="pill wait">Confirmée</span>'}</td>
+      <td class="mono">${x.bl_number || '—'}</td>
+    </tr>`).join('') || '<tr><td colspan="6" class="empty">Aucune commande</td></tr>';
+
+  const a = await api('/api/alerts');
+  if (a.ok) $('alerts').innerHTML = a.body.map((x) => `<li><time>${x.at}</time>${x.name} : plus que <b>${x.available}</b></li>`).join('')
+    || '<li class="muted">Aucune alerte</li>';
+}
+
+(async () => {
+  if (!(await session('commercial'))) return;
+  refresh();
+  setInterval(refresh, 2000);
+})();
+</script>
+</body>
+</html>

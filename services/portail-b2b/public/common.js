@@ -20,14 +20,14 @@ function toast(text, ok) {
 }
 
 // Page d'accueil de chaque rôle
-const HOME = { boutique: '/', logisticien: '/logistics/', fournisseur: '/fournisseur.html' };
+const HOME = { boutique: '/', commercial: '/commercial.html', logisticien: '/logistics/', fournisseur: '/fournisseur.html' };
 
 // Vérifie la session, renvoie l'utilisateur ou redirige vers la bonne page
 async function session(role) {
   const r = await api('/api/auth/me');
   if (!r.ok) { if (location.pathname !== '/') location.href = '/'; return null; }
-  if (r.body.role !== role) { location.href = HOME[r.body.role]; return null; }
-  $('who-name').textContent = r.body.boutique_id ? `${r.body.boutique_id} · ${r.body.username}` : r.body.username;
+  if (r.body.role !== role) { location.href = HOME[r.body.role] || '/'; return null; }
+  $('who-name').textContent = [r.body.name || r.body.username, r.body.boutique_id].filter(Boolean).join(' · ');
   $('logout').onclick = async () => { await api('/api/auth/logout', { method: 'POST' }); location.href = '/'; };
   return r.body;
 }

@@ -69,14 +69,38 @@ services:
     networks: [surfwear]
 
   # ---------- Microservices ----------
+  # ---------- Gestion des identités (IAM) : comptes, rôles, groupes ----------
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    restart: unless-stopped
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HEALTH_ENABLED: "true"
+      JAVA_OPTS_KC_HEAP: -Xms64m -Xmx384m
+    volumes:
+      - ./infra/keycloak/surfwear-realm.json:/opt/keycloak/data/import/surfwear-realm.json:ro
+    ports:
+      - "8180:8080"   # console d'administration Keycloak (admin / admin)
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 30
+    networks: [surfwear]
+
   auth-service:
-    <<: *service
+    restart: unless-stopped
+    networks: [surfwear]
+    depends_on:
+      keycloak: { condition: service_healthy }
     build: { context: ., dockerfile: services/auth-service/Dockerfile }
     environment:
-      DB_USER: auth_user
-      DB_PASSWORD: auth_pwd
-      DB_NAME: auth
-      JWT_SECRET: ${JWT_SECRET:-secret-de-demo-a-changer}
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_REALM: surfwear
+      KEYCLOAK_CLIENT_ID: surfwear-gateway
     labels:
       - traefik.enable=true
       - traefik.http.routers.auth.rule=PathPrefix(`/api/auth`)

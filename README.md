@@ -19,8 +19,8 @@ Le prototype montre la solution de notre étude technique (question 6) : la bout
              \                      |                   /
               \_____________ HTTP (port 8080) _________/
                                     |
-              +------------- API Gateway (Traefik) ------------+  <--> auth-service
-              |  point d'entrée unique, routage, répartition   |       (JWT, rôles)
+              +------------- API Gateway (Traefik) ------------+  <--> auth-service <--> Keycloak
+              |  point d'entrée unique, routage, répartition   |       (droits)       (IAM OIDC)
               |  de charge, contrôle des droits (forwardAuth)  |
               +--+---------+---------+----------+----------+---+
                  |         |         |          |          |
@@ -31,13 +31,14 @@ Le prototype montre la solution de notre étude technique (question 6) : la bout
                                     |
                        Broker RabbitMQ (exchange event_bus)
                                     |
-                MySQL : 1 instance, 3 schémas (auth, stock, orders)
+                MySQL : 1 instance, 2 schémas (stock, orders)
 ```
 
 | Conteneur | Rôle |
 | --- | --- |
 | `traefik` | API Gateway et reverse proxy : seule adresse publique, routage par chemin, répartition de charge, appel à auth-service pour chaque requête protégée |
-| `auth-service` | Connexion (émission d'un JWT avec le rôle) et contrôle des droits par chemin |
+| `keycloak` | Gestion des identités (IAM) : comptes, rôles, groupes, émission des jetons OIDC signés (RS256). Realm `surfwear` importé au démarrage depuis `infra/keycloak/` |
+| `auth-service` | Façade entre Traefik et Keycloak : connexion, vérification de la signature des jetons avec les clés publiques de Keycloak (JWKS), contrôle des droits par chemin et par méthode |
 | `portail-b2b` | Interface web des boutiques : stock, réservation, validation, suivi, alertes |
 | `stock-service` | ERP Stocks : stock physique, réservé, disponible, à venir. Seul maître des réservations |
 | `order-service` | ERP Ventes : les commandes et leur statut |
@@ -52,11 +53,11 @@ Le prototype montre la solution de notre étude technique (question 6) : la bout
 
 | Appel | Rôle autorisé | Effet |
 | --- | --- | --- |
-| `POST /api/auth/login` | public | Renvoie un JWT (et un cookie) |
-| `GET /api/stock` | boutique, logisticien | Stock disponible et à venir |
+| `POST /api/auth/login` | public | Keycloak vérifie le compte, renvoie un jeton OIDC (et un cookie) |
+| `GET /api/stock` | boutique, logisticien, commercial | Stock disponible et à venir |
 | `POST /api/stock/reservations` | boutique | Réservation temporaire : **201** acceptée, **409** refusée avec la quantité restante et le délai |
 | `POST /api/orders` | boutique | Valide les réservations cochées et crée la commande |
-| `GET /api/orders?boutique=...` | boutique (seulement la sienne) | Suivi des commandes |
+| `GET /api/orders?boutique=...` | boutique (seulement la sienne), commercial (toutes) | Suivi des commandes |
 | `POST /logistics/api/orders/:id/ship` | logisticien | Expédition et bon de livraison |
 | `POST /api/shipments` | fournisseur | Le fournisseur 2 déclare une expédition |
 
@@ -93,7 +94,7 @@ Si aucune ligne n'est modifiée, le stock disponible ne suffit pas et la réserv
 
 ## Démarrage
 
-Prérequis : Docker avec Docker Compose v2 (Docker Desktop sous Windows et macOS). Ports libres : 8080, 8081, 3307, 15672.
+Prérequis : Docker avec Docker Compose v2 (Docker Desktop sous Windows et macOS). Ports libres : 8080, 8081, 8180, 3307, 15672. Keycloak met environ 30 s à démarrer.
 
 Docker Desktop sous Windows en mode Hyper-V : placer le projet dans un dossier partagé (par défaut `Documents`), sinon les montages de `init.sql` et `output/` échouent. La VM demande 2 Go de RAM libres.
 
@@ -105,7 +106,7 @@ docker compose ps        # attendre que tout soit "healthy" (environ 30 s au pre
 Pour voir les logs de tous les services pendant la démo :
 
 ```bash
-docker compose logs -f stock-service order-service logistics-service connecteur-partenaires auth-service
+docker compose logs -f stock-service order-service logistics-service connecteur-partenaires auth-service keycloak
 ```
 
 Arrêter : `docker compose down`. Tout remettre à zéro (base comprise) : `docker compose down -v`.
@@ -114,23 +115,27 @@ Arrêter : `docker compose down`. Tout remettre à zéro (base comprise) : `dock
 
 | Adresse | Contenu |
 | --- | --- |
-| http://localhost:8080 | Portail B2B (connexion des boutiques et du logisticien) |
+| http://localhost:8080 | Portail B2B (page de connexion commune à tous les rôles) |
 | http://localhost:8080/logistics/ | Écran du logisticien |
+| http://localhost:8080/commercial.html | Écran du commercial (stock et commandes de toutes les boutiques) |
 | http://localhost:8080/fournisseur.html | Écran du fournisseur 2 (déclarer une expédition) |
+| http://localhost:8180 | Console Keycloak (`admin` / `admin`, realm `surfwear`) |
 | http://localhost:8081 | Tableau de bord Traefik (routes, middlewares, instances) |
 | http://localhost:15672 | Console RabbitMQ (`surfwear` / `surfwear`) |
 | `localhost:3307` | MySQL (`root` / `root`) |
 
 ### Comptes de démo
 
-Mot de passe pour tous : `surf`.
+Les comptes sont dans Keycloak (realm `surfwear`), plus en base. Mot de passe pour tous : `surf`.
+Le rôle vient des rôles du realm ; la boutique vient du groupe Keycloak (`BOUTIQUE-A`, `BOUTIQUE-B`), qui donne aussi le rôle `boutique`.
 
-| Identifiant | Rôle | Boutique |
-| --- | --- | --- |
-| `boutique-a` | boutique | BOUTIQUE-A (reçoit du JSON) |
-| `boutique-b` | boutique | BOUTIQUE-B (reçoit du CSV) |
-| `logisticien` | logisticien | |
-| `fournisseur2` | fournisseur | |
+| Identifiant | Personne | Rôle | Ce qu'il peut faire |
+| --- | --- | --- | --- |
+| `boutique-a` | Léa Martin, responsable de la boutique A (reçoit du JSON) | boutique | Stock, réservation, commande, suivi de ses commandes |
+| `boutique-b` | Hugo Bernard, responsable de la boutique B (reçoit du CSV) | boutique | Idem, pour la boutique B |
+| `commercial` | Claire Dubois | commercial | Lecture du stock, des alertes et des commandes de toutes les boutiques |
+| `logisticien` | Marc Lefebvre | logisticien | Liste de préparation, expédition |
+| `fournisseur2` | compte technique du fournisseur 2 | fournisseur | Déclaration d'expéditions via l'API |
 
 ## Scénarios de démonstration
 
@@ -195,6 +200,8 @@ Sans validation, la réservation expire au bout du délai et le stock est libér
    docker compose start stock-service
    ```
 
+Attendre que le service redevienne « healthy » (une dizaine de secondes) avant de réserver à nouveau : d'ici là Traefik ne lui envoie pas de requête.
+
 Le message est traité au redémarrage et le stock physique est mis à jour :
 
 ```
@@ -254,7 +261,7 @@ Le stock-service et l'order-service ignorent ce message, qui ne concerne pas not
 - **Un conteneur par service**, chacun avec son Dockerfile (`services/<service>/Dockerfile`) : image `node:22-alpine`, dépendances de production seulement, exécution avec l'utilisateur non-root `node`, `HEALTHCHECK` sur `/health`.
 - **Monorepo** : les services partagent le dossier `common/` (logs, connexion MySQL et RabbitMQ). Les images sont donc construites depuis la racine.
 - **Orchestration avec Docker Compose** : MySQL et RabbitMQ ont un healthcheck, et les services ne démarrent qu'une fois l'infrastructure prête (`depends_on: condition: service_healthy`). Les services se reconnectent seuls s'ils perdent MySQL ou RabbitMQ, et `restart: unless-stopped` les relance.
-- **Configuration par variables d'environnement** (identifiants, URL du broker, délai d'expiration, secret JWT).
+- **Configuration par variables d'environnement** (identifiants, URL du broker, délai d'expiration, URL et realm Keycloak).
 - **Seul Traefik publie un port applicatif** (8080). Les services ne sont joignables que par la gateway.
 
 ## Structure du dépôt
@@ -264,6 +271,7 @@ surfwear-interop/
 ├── docker-compose.yml
 ├── common/                      code partagé (logs, MySQL, RabbitMQ)
 ├── infra/mysql/init.sql         schémas, utilisateurs et données de démo
+├── infra/keycloak/              realm surfwear : rôles, groupes, comptes
 ├── services/
 │   ├── auth-service/
 │   ├── portail-b2b/             + public/ (interface web)

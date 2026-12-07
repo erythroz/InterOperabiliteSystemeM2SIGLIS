@@ -1,0 +1,78 @@
+{
+  "realm": "surfwear",
+  "displayName": "Surfwear",
+  "enabled": true,
+  "sslRequired": "none",
+  "accessTokenLifespan": 28800,
+  "ssoSessionIdleTimeout": 28800,
+  "ssoSessionMaxLifespan": 28800,
+  "roles": {
+    "realm": [
+      { "name": "boutique", "description": "Responsable de boutique : consulte le stock, réserve, commande, suit ses commandes" },
+      { "name": "commercial", "description": "Commercial : suit le stock et les commandes de toutes les boutiques (lecture seule)" },
+      { "name": "logisticien", "description": "Logisticien : prépare et expédie les colis" },
+      { "name": "fournisseur", "description": "Fournisseur partenaire : déclare ses expéditions via l'API" }
+    ]
+  },
+  "groups": [
+    { "name": "BOUTIQUE-A", "realmRoles": ["boutique"] },
+    { "name": "BOUTIQUE-B", "realmRoles": ["boutique"] }
+  ],
+  "clients": [
+    {
+      "clientId": "surfwear-gateway",
+      "name": "Plateforme Surfwear (gateway)",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "name": "boutique (groupe)",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "boutique-a", "enabled": true, "emailVerified": true,
+      "firstName": "Léa", "lastName": "Martin", "email": "lea.martin@boutique-a.example",
+      "groups": ["BOUTIQUE-A"],
+      "credentials": [{ "type": "password", "value": "surf", "temporary": false }]
+    },
+    {
+      "username": "boutique-b", "enabled": true, "emailVerified": true,
+      "firstName": "Hugo", "lastName": "Bernard", "email": "hugo.bernard@boutique-b.example",
+      "groups": ["BOUTIQUE-B"],
+      "credentials": [{ "type": "password", "value": "surf", "temporary": false }]
+    },
+    {
+      "username": "commercial", "enabled": true, "emailVerified": true,
+      "firstName": "Claire", "lastName": "Dubois", "email": "claire.dubois@surfwear.example",
+      "realmRoles": ["commercial"],
+      "credentials": [{ "type": "password", "value": "surf", "temporary": false }]
+    },
+    {
+      "username": "logisticien", "enabled": true, "emailVerified": true,
+      "firstName": "Marc", "lastName": "Lefebvre", "email": "marc.lefebvre@surfwear.example",
+      "realmRoles": ["logisticien"],
+      "credentials": [{ "type": "password", "value": "surf", "temporary": false }]
+    },
+    {
+      "username": "fournisseur2", "enabled": true, "emailVerified": true,
+      "firstName": "Compte", "lastName": "Fournisseur 2", "email": "api@fournisseur2.example",
+      "realmRoles": ["fournisseur"],
+      "credentials": [{ "type": "password", "value": "surf", "temporary": false }]
+    }
+  ]
+}

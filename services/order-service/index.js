@@ -54,12 +54,15 @@ const STOCK_URL = process.env.STOCK_URL || 'http://stock-service:3000';
     res.status(201).json({ order_id: orderId, status: 'CONFIRMED', lines: body.lines });
   });
 
-  // Commandes d'une boutique (la gateway a déjà vérifié qu'elle ne lit que les siennes)
+  // Commandes d'une boutique (la gateway a déjà vérifié qu'elle ne lit que les siennes).
+  // Le commercial voit toutes les boutiques, sauf s'il en demande une.
   app.get('/api/orders', async (req, res) => {
     const boutique = req.query.boutique || req.get('X-Boutique-Id');
+    const all = req.get('X-User-Role') === 'commercial' && !req.query.boutique;
     const [orders] = await db.execute(
-      "SELECT id, status, bl_number, DATE_FORMAT(created_at, '%d/%m %H:%i') AS created_at FROM orders WHERE boutique_id = ? ORDER BY id DESC",
-      [boutique || '']
+      `SELECT id, boutique_id, status, bl_number, DATE_FORMAT(created_at, '%d/%m %H:%i') AS created_at FROM orders
+       ${all ? '' : 'WHERE boutique_id = ?'} ORDER BY id DESC`,
+      all ? [] : [boutique || '']
     );
     for (const o of orders) {
       const [lines] = await db.execute('SELECT gtin, qty FROM order_lines WHERE order_id = ?', [o.id]);

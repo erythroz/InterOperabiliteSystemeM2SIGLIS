@@ -1,7 +1,7 @@
 {
   "name": "auth-service",
   "version": "1.0.0",
-  "description": "Connexion (JWT) et contrôle des droits pour la gateway",
+  "description": "Façade Keycloak : connexion OIDC et contrôle des droits pour la gateway",
   "private": true,
   "main": "index.js",
   "scripts": {
@@ -9,7 +9,6 @@
   },
   "dependencies": {
     "express": "^5.1.0",
-    "mysql2": "^3.14.0",
     "jsonwebtoken": "^9.0.2"
   }
 }

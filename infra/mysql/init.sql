@@ -1,37 +1,17 @@
 -- Une seule instance MySQL, un schéma par service.
 -- Chaque service a son propre utilisateur, qui n'a de droits que sur son schéma.
 
-CREATE DATABASE IF NOT EXISTS auth;
 CREATE DATABASE IF NOT EXISTS stock;
 CREATE DATABASE IF NOT EXISTS orders;
 
-CREATE USER IF NOT EXISTS 'auth_user'@'%'  IDENTIFIED BY 'auth_pwd';
 CREATE USER IF NOT EXISTS 'stock_user'@'%' IDENTIFIED BY 'stock_pwd';
 CREATE USER IF NOT EXISTS 'order_user'@'%' IDENTIFIED BY 'order_pwd';
 
-GRANT ALL PRIVILEGES ON auth.*   TO 'auth_user'@'%';
 GRANT ALL PRIVILEGES ON stock.*  TO 'stock_user'@'%';
 GRANT ALL PRIVILEGES ON orders.* TO 'order_user'@'%';
 FLUSH PRIVILEGES;
 
--- ---------------------------------------------------------------
--- Schéma auth : comptes et rôles
--- ---------------------------------------------------------------
-USE auth;
-
-CREATE TABLE IF NOT EXISTS users (
-  username      VARCHAR(50)  PRIMARY KEY,
-  password_hash CHAR(64)     NOT NULL,
-  role          ENUM('boutique','logisticien','fournisseur') NOT NULL,
-  boutique_id   VARCHAR(30)  NULL
-);
-
--- Mot de passe de démo pour tous les comptes : surf
-INSERT IGNORE INTO users (username, password_hash, role, boutique_id) VALUES
-  ('boutique-a',   SHA2('surf', 256), 'boutique',    'BOUTIQUE-A'),
-  ('boutique-b',   SHA2('surf', 256), 'boutique',    'BOUTIQUE-B'),
-  ('logisticien',  SHA2('surf', 256), 'logisticien', NULL),
-  ('fournisseur2', SHA2('surf', 256), 'fournisseur', NULL);
+-- Les comptes et les rôles sont gérés par Keycloak (realm surfwear), plus en base.
 
 -- ---------------------------------------------------------------
 -- Schéma stock : ERP Stocks
