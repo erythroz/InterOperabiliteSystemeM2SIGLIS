@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Surfwear · Portail boutiques</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<!-- Connexion (commune à tous les rôles) -->
+<section id="login" class="login card hidden">
+  <h1>Surf<span style="color:var(--accent)">wear</span></h1>
+  <p class="sub">Plateforme d'interopérabilité · connexion</p>
+  <form id="login-form">
+    <label class="field">Identifiant <input name="username" id="username" value="boutique-a" autocomplete="username"></label>
+    <label class="field">Mot de passe <input name="password" type="password" value="surf" autocomplete="current-password"></label>
+    <button type="submit">Se connecter</button>
+  </form>
+  <p id="login-error" class="error"></p>
+  <p class="sub" style="margin:8px 0 0">Comptes de démo (mot de passe <b>surf</b>) :</p>
+  <div class="accounts">
+    <button type="button" class="ghost sm" data-u="boutique-a">boutique-a</button>
+    <button type="button" class="ghost sm" data-u="boutique-b">boutique-b</button>
+    <button type="button" class="ghost sm" data-u="logisticien">logisticien</button>
+    <button type="button" class="ghost sm" data-u="fournisseur2">fournisseur2</button>
+  </div>
+</section>
+
+<!-- Espace boutique -->
+<div id="app" class="hidden">
+  <header>
+    <div class="brand">Surf<span>wear</span></div>
+    <div class="role">Boutique</div>
+    <div class="who"><span id="who-name"></span><button id="logout" class="ghost sm">Déconnexion</button></div>
+  </header>
+
+  <main>
+    <section class="card">
+      <div class="card-head">
+        <h2>Catalogue</h2>
+        <span class="mono">stock-service · instance <b id="instance">-</b></span>
+      </div>
+      <p class="sub">Disponible = stock physique − réservations. La réservation est immédiate.</p>
+      <table>
+        <thead><tr><th>Article</th><th>GTIN</th><th class="num">Disponible</th><th>À venir</th><th></th></tr></thead>
+        <tbody id="stock"></tbody>
+      </table>
+    </section>
+
+    <div class="grid">
+      <section class="card">
+        <div class="card-head">
+          <h2>Ma sélection</h2>
+          <button id="validate" class="sm" disabled>Valider la commande</button>
+        </div>
+        <p class="sub">Réservations temporaires : à valider avant expiration.</p>
+        <table>
+          <thead><tr><th></th><th>N°</th><th>Article</th><th class="num">Qté</th><th>Expire dans</th></tr></thead>
+          <tbody id="reservations"></tbody>
+        </table>
+      </section>
+
+      <section class="card">
+        <h2>Alertes stock</h2>
+        <p class="sub">Événements <span class="mono">stock.low</span> reçus via RabbitMQ.</p>
+        <ul id="alerts" class="alerts"></ul>
+      </section>
+    </div>
+
+    <section class="card">
+      <h2>Mes commandes</h2>
+      <p class="sub">Le statut passe à « Expédiée » dès que le logisticien envoie le colis.</p>
+      <table>
+        <thead><tr><th>N°</th><th>Date</th><th>Contenu</th><th>Statut</th><th>Bon de livraison</th></tr></thead>
+        <tbody id="orders"></tbody>
+      </table>
+    </section>
+  </main>
+</div>
+
+<script src="/common.js"></script>
+<script>
+const selected = new Set();
+let ttl = 0;
+
+// --- Connexion ---
+document.querySelectorAll('[data-u]').forEach((b) => { b.onclick = () => { $('username').value = b.dataset.u; }; });
+$('login-form').onsubmit = async (e) => {
+  e.preventDefault();
+  const r = await api('/api/auth/login', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(e.target))) });
+  if (!r.ok) { $('login-error').textContent = r.body.error; return; }
+  location.href = HOME[r.body.role];
+};
+
+async function start() {
+  const me = await api('/api/auth/me');
+  if (!me.ok) { $('login').classList.remove('hidden'); return; }
+  if (!(await session('boutique'))) return;
+  $('app').classList.remove('hidden');
+  refresh();
+  setInterval(refresh, 2000);
+}
+
+async function refresh() {
+  await loadStock();
+  await Promise.all([loadReservations(), loadOrders(), loadAlerts()]);
+}
+
+// --- Catalogue : lignes mises à jour sur place pour garder la quantité saisie ---
+async function loadStock() {
+  const r = await loadNames();
+  if (!r.ok) return;
+  $('instance').textContent = r.body.instance;
+  for (const a of r.body.articles) {
+    let row = $('row-' + a.gtin);
+    if (!row) {
+      row = document.createElement('tr');
+      row.id = 'row-' + a.gtin;
+      row.innerHTML = `<td>${a.name}</td><td class="mono">${a.gtin}</td><td class="num avail"></td><td class="later muted"></td>
+        <td><div class="inline"><input type="number" min="1" value="1"><button class="sm">Réserver</button></div></td>`;
+      row.querySelector('button').onclick = () => reserve(a.gtin, row.querySelector('input').value);
+      $('stock').appendChild(row);
+    }
+    const avail = row.querySelector('.avail');
+    avail.textContent = a.available;
+    avail.classList.toggle('low', a.available < a.alert_threshold);
+    row.querySelector('.later').textContent = a.incoming > 0 ? `${a.incoming} le ${a.incoming_date}` : '—';
+  }
+}
+
+async function reserve(gtin, qty) {
+  const r = await api('/api/stock/reservations', { method: 'POST', body: JSON.stringify({ gtin, qty }) });
+  if (r.ok) toast(`Réservation n°${r.body.reservation_id} : ${qty} × ${names[gtin]}, à valider sous ${r.body.expires_in_seconds} s`, true);
+  else toast(`Réservation refusée : ${errorText(r)}`, false);
+  refresh();
+}
+
+// --- Sélection ---
+async function loadReservations() {
+  const r = await api('/api/stock/reservations');
+  if (!r.ok) return;
+  for (const id of [...selected]) if (!r.body.find((x) => x.id === id)) selected.delete(id);
+  r.body.forEach((x) => { ttl = Math.max(ttl, x.seconds_left); });
+  $('reservations').innerHTML = r.body.map((x) => `<tr>
+      <td><input type="checkbox" data-id="${x.id}" ${selected.has(x.id) ? 'checked' : ''}></td>
+      <td class="mono">#${x.id}</td><td>${x.name}</td><td class="num">${x.qty}</td>
+      <td><div class="timer"><i><b style="width:${ttl ? (100 * x.seconds_left / ttl) : 0}%"></b></i>${x.seconds_left} s</div></td>
+    </tr>`).join('') || '<tr><td colspan="5" class="empty">Aucune réservation en cours</td></tr>';
+  document.querySelectorAll('#reservations input').forEach((cb) => {
+    cb.onchange = () => { cb.checked ? selected.add(+cb.dataset.id) : selected.delete(+cb.dataset.id); $('validate').disabled = !selected.size; };
+  });
+  $('validate').disabled = !selected.size;
+}
+
+$('validate').onclick = async () => {
+  const r = await api('/api/orders', { method: 'POST', body: JSON.stringify({ reservation_ids: [...selected] }) });
+  if (r.ok) { toast(`Commande n°${r.body.order_id} validée et transmise à la logistique`, true); selected.clear(); }
+  else toast(`Commande refusée : ${errorText(r)}`, false);
+  refresh();
+};
+
+// --- Commandes et alertes ---
+async function loadOrders() {
+  const r = await api('/api/orders');
+  if (!r.ok) return;
+  $('orders').innerHTML = r.body.map((o) => `<tr>
+      <td class="mono">#${o.id}</td><td class="muted">${o.created_at}</td><td>${lineText(o.lines)}</td>
+      <td>${o.status === 'SHIPPED' ? '<span class="pill done">Expédiée</span>' : '<span class="pill wait">Confirmée</span>'}</td>
+      <td class="mono">${o.bl_number || '—'}</td>
+    </tr>`).join('') || '<tr><td colspan="5" class="empty">Aucune commande</td></tr>';
+}
+
+async function loadAlerts() {
+  const r = await api('/api/alerts');
+  if (!r.ok) return;
+  $('alerts').innerHTML = r.body.map((a) => `<li><time>${a.at}</time>${a.name} : plus que <b>${a.available}</b></li>`).join('')
+    || '<li class="muted">Aucune alerte</li>';
+}
+
+start();
+</script>
+</body>
+</html>

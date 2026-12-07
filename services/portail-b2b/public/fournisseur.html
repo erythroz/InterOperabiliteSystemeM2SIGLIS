@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Surfwear · Fournisseur 2</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">Surf<span>wear</span></div>
+  <div class="role">Fournisseur 2</div>
+  <div class="who"><span id="who-name"></span><button id="logout" class="ghost sm">Déconnexion</button></div>
+</header>
+
+<main>
+  <div class="grid">
+    <section class="card">
+      <h2>Déclarer une expédition</h2>
+      <p class="sub">Envoyée via la gateway au connecteur partenaires, qui la publie au format pivot puis la traduit pour la boutique (JSON pour A, CSV pour B).</p>
+      <form id="form">
+        <div class="grid" style="grid-template-columns:1fr 1fr;gap:12px">
+          <label class="field">Boutique
+            <select name="boutique_id"><option>BOUTIQUE-B</option><option>BOUTIQUE-A</option></select>
+          </label>
+          <label class="field">N° de commande <input name="order_id" value="F2-1080" required></label>
+        </div>
+        <table>
+          <thead><tr><th>Code EAN (GTIN)</th><th class="num">Quantité</th><th></th></tr></thead>
+          <tbody id="lines"></tbody>
+        </table>
+        <div class="inline" style="justify-content:space-between;margin-top:14px">
+          <button type="button" id="add" class="ghost sm">+ Ajouter une ligne</button>
+          <button type="submit">Envoyer l'expédition</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>Envois de la session</h2>
+      <p class="sub">Accusé de réception de la plateforme (HTTP 202).</p>
+      <ul id="sent" class="alerts"><li class="muted">Aucun envoi</li></ul>
+    </section>
+  </div>
+</main>
+
+<script src="/common.js"></script>
+<script>
+function addLine(gtin = '', qty = 1) {
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td><input class="gtin" value="${gtin}" pattern="\\d{13}" maxlength="13" required style="width:100%"></td>
+    <td class="num"><input class="qty" type="number" min="1" value="${qty}" required></td>
+    <td class="num"><button type="button" class="ghost sm">Retirer</button></td>`;
+  tr.querySelector('button').onclick = () => tr.remove();
+  $('lines').appendChild(tr);
+}
+
+$('add').onclick = () => addLine();
+const sent = [];
+
+$('form').onsubmit = async (e) => {
+  e.preventDefault();
+  const data = Object.fromEntries(new FormData(e.target));
+  data.lines = [...document.querySelectorAll('#lines tr')].map((tr) => ({ gtin: tr.querySelector('.gtin').value, qty: +tr.querySelector('.qty').value }));
+  const r = await api('/api/shipments', { method: 'POST', body: JSON.stringify(data) });
+  if (!r.ok) return toast(`Expédition refusée : ${errorText(r)}`, false);
+  toast(`Expédition ${data.order_id} acceptée pour ${data.boutique_id}`, true);
+  sent.unshift(`<li><time>${new Date().toLocaleTimeString('fr-FR')}</time>${data.order_id} → ${data.boutique_id}<br><span class="mono">${r.body.message_id}</span></li>`);
+  $('sent').innerHTML = sent.join('');
+};
+
+(async () => {
+  if (!(await session('fournisseur'))) return;
+  addLine('4006381333931', 12);
+})();
+</script>
+</body>
+</html>

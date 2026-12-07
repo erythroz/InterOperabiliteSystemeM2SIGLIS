@@ -1,0 +1,14 @@
+{
+  "name": "portail-b2b",
+  "version": "1.0.0",
+  "description": "Portail web des boutiques",
+  "private": true,
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "amqplib": "^0.10.8"
+  }
+}

@@ -1,0 +1,161 @@
+# Surfwear Interop : prototype de la solution d'interopérabilité (Q7)
+# Lancement : docker compose up -d --build
+# Montée en charge : docker compose up -d --scale stock-service=3
+
+name: surfwear-interop
+
+# Réglages communs aux microservices Node.js
+x-service: &service
+  restart: unless-stopped
+  networks: [surfwear]
+  depends_on:
+    mysql: { condition: service_healthy }
+    rabbitmq: { condition: service_healthy }
+
+x-rabbit: &rabbit
+  RABBITMQ_URL: amqp://surfwear:surfwear@rabbitmq
+
+services:
+
+  # ---------- Point d'entrée unique : API Gateway / reverse proxy ----------
+  traefik:
+    image: traefik:v3.6
+    restart: unless-stopped
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --providers.docker.network=surfwear_net
+      - --entrypoints.web.address=:80
+      - --api.insecure=true          # tableau de bord Traefik (démo uniquement)
+      - --accesslog=true
+    ports:
+      - "8080:80"     # seule adresse publique de la plateforme
+      - "8081:8080"   # tableau de bord Traefik
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [surfwear]
+
+  # ---------- Infrastructure ----------
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+    volumes:
+      - ./infra/mysql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - mysql-data:/var/lib/mysql
+    ports:
+      - "3307:3306"   # pour consulter la base pendant la démo
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-proot"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [surfwear]
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: surfwear
+      RABBITMQ_DEFAULT_PASS: surfwear
+    ports:
+      - "15672:15672" # console RabbitMQ
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [surfwear]
+
+  # ---------- Microservices ----------
+  auth-service:
+    <<: *service
+    build: { context: ., dockerfile: services/auth-service/Dockerfile }
+    environment:
+      DB_USER: auth_user
+      DB_PASSWORD: auth_pwd
+      DB_NAME: auth
+      JWT_SECRET: ${JWT_SECRET:-secret-de-demo-a-changer}
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.auth.rule=PathPrefix(`/api/auth`)
+      - traefik.http.services.auth.loadbalancer.server.port=3000
+      # Middleware de contrôle des droits utilisé par toutes les routes protégées
+      - traefik.http.middlewares.auth-jwt.forwardauth.address=http://auth-service:3000/verify
+      - traefik.http.middlewares.auth-jwt.forwardauth.authResponseHeaders=X-User,X-User-Role,X-Boutique-Id
+
+  portail-b2b:
+    <<: *service
+    build: { context: ., dockerfile: services/portail-b2b/Dockerfile }
+    environment: *rabbit
+    labels:
+      - traefik.enable=true
+      - traefik.http.services.portail.loadbalancer.server.port=3000
+      - traefik.http.routers.portail.rule=PathPrefix(`/`)
+      - traefik.http.routers.portail.priority=1
+      - traefik.http.routers.portail.service=portail
+      - traefik.http.routers.alerts.rule=PathPrefix(`/api/alerts`)
+      - traefik.http.routers.alerts.middlewares=auth-jwt@docker
+      - traefik.http.routers.alerts.service=portail
+
+  stock-service:
+    <<: *service
+    build: { context: ., dockerfile: services/stock-service/Dockerfile }
+    environment:
+      <<: *rabbit
+      DB_USER: stock_user
+      DB_PASSWORD: stock_pwd
+      DB_NAME: stock
+      RESERVATION_TTL_SECONDS: ${RESERVATION_TTL_SECONDS:-60}
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.stock.rule=PathPrefix(`/api/stock`)
+      - traefik.http.routers.stock.middlewares=auth-jwt@docker
+      - traefik.http.services.stock.loadbalancer.server.port=3000
+
+  order-service:
+    <<: *service
+    build: { context: ., dockerfile: services/order-service/Dockerfile }
+    environment:
+      <<: *rabbit
+      DB_USER: order_user
+      DB_PASSWORD: order_pwd
+      DB_NAME: orders
+      STOCK_URL: http://stock-service:3000
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.orders.rule=PathPrefix(`/api/orders`)
+      - traefik.http.routers.orders.middlewares=auth-jwt@docker
+      - traefik.http.services.orders.loadbalancer.server.port=3000
+
+  logistics-service:
+    <<: *service
+    build: { context: ., dockerfile: services/logistics-service/Dockerfile }
+    environment: *rabbit
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.logistics.rule=PathPrefix(`/logistics`)
+      - traefik.http.routers.logistics.middlewares=auth-jwt@docker
+      - traefik.http.services.logistics.loadbalancer.server.port=3000
+
+  connecteur-partenaires:
+    <<: *service
+    build: { context: ., dockerfile: services/connecteur-partenaires/Dockerfile }
+    environment:
+      <<: *rabbit
+      OUTPUT_DIR: /app/output
+    volumes:
+      - ./output:/app/output   # fichiers reçus par les logiciels des boutiques
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.shipments.rule=PathPrefix(`/api/shipments`)
+      - traefik.http.routers.shipments.middlewares=auth-jwt@docker
+      - traefik.http.services.shipments.loadbalancer.server.port=3000
+
+networks:
+  surfwear:
+    name: surfwear_net
+
+volumes:
+  mysql-data:

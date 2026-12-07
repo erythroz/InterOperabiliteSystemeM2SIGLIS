@@ -1,0 +1,14 @@
+{
+  "name": "logistics-service",
+  "version": "1.0.0",
+  "description": "Liste de préparation et expédition",
+  "private": true,
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "amqplib": "^0.10.8"
+  }
+}

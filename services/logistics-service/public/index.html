@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Surfwear · Logistique</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">Surf<span>wear</span></div>
+  <div class="role">Logistique</div>
+  <div class="who"><span id="who-name"></span><button id="logout" class="ghost sm">Déconnexion</button></div>
+</header>
+
+<main>
+  <section class="card">
+    <h2>Liste de préparation</h2>
+    <p class="sub">Alimentée automatiquement par l'événement <span class="mono">order.confirmed</span> à chaque commande validée.</p>
+    <table>
+      <thead><tr><th>N°</th><th>Boutique</th><th>Contenu</th><th>Reçue à</th><th>Statut</th><th></th></tr></thead>
+      <tbody id="orders"></tbody>
+    </table>
+  </section>
+</main>
+
+<script src="/common.js"></script>
+<script>
+async function refresh() {
+  await loadNames();
+  const r = await api('/logistics/api/orders');
+  if (!r.ok) return;
+  $('orders').innerHTML = r.body.map((o) => `<tr>
+      <td class="mono">#${o.order_id}</td><td>${o.boutique_id}</td><td>${lineText(o.lines)}</td>
+      <td class="muted">${o.received_at}</td>
+      <td>${o.status === 'EXPEDIEE' ? `<span class="pill done">Expédiée</span> <span class="mono">${o.bl_number}</span>` : '<span class="pill wait">À préparer</span>'}</td>
+      <td class="num">${o.status === 'EXPEDIEE' ? '' : `<button class="sm" onclick="ship(${o.order_id})">Colis prêt, expédier</button>`}</td>
+    </tr>`).join('') || '<tr><td colspan="6" class="empty">Aucune commande à préparer</td></tr>';
+}
+
+async function ship(id) {
+  const r = await api(`/logistics/api/orders/${id}/ship`, { method: 'POST' });
+  if (r.ok) toast(`Commande n°${id} expédiée : bon de livraison ${r.body.bl_number}`, true);
+  else toast(`Expédition impossible : ${errorText(r)}`, false);
+  refresh();
+}
+
+(async () => {
+  if (!(await session('logisticien'))) return;
+  refresh();
+  setInterval(refresh, 2000);
+})();
+</script>
+</body>
+</html>
