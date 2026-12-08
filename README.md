@@ -286,7 +286,7 @@ surfwear-interop/
 ## Limites du prototype
 
 - La base MySQL et la gateway sont chacune un point de défaillance unique. En production, on les doublerait.
-- La liste de préparation du logisticien est gardée en mémoire : elle est vidée si le service redémarre (les commandes, elles, restent en base).
+- La liste de préparation du logisticien est un simple fichier JSON sur un volume Docker (pas de base dédiée).
 - L'ERP réel est simulé par le stock-service. Avec le vrai ERP, ce service passerait par son API, ou par des exports si l'ERP n'en a pas.
 - Pas de HTTPS en local. En production, Traefik gère les certificats.
 - Les « logiciels des boutiques » sont simulés par les fichiers déposés dans `output/`.

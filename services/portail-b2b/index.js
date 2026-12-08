@@ -12,7 +12,7 @@ const alerts = [];
 
   // ⑧ stock.low : alerte affichée sur le portail
   await subscribe(channel, 'portail_alerts_queue', ['stock.low'], async (msg) => {
-    alerts.unshift({ ...msg, at: new Date().toLocaleTimeString('fr-FR') });
+    alerts.unshift({ ...msg, at: new Date().toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris' }) });
     alerts.splice(20);
     log('ALERTE', `Stock bas : ${msg.name} (${msg.available} disponible(s))`);
   }, log);

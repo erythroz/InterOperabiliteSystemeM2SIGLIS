@@ -39,6 +39,7 @@ services:
   mysql:
     image: mysql:8.4
     restart: unless-stopped
+    command: --default-time-zone=+01:00   # heure de Paris (hiver) pour les dates affichées
     environment:
       MYSQL_ROOT_PASSWORD: root
     volumes:
@@ -157,6 +158,8 @@ services:
     <<: *service
     build: { context: ., dockerfile: services/logistics-service/Dockerfile }
     environment: *rabbit
+    volumes:
+      - logistics-data:/app/data   # liste de préparation conservée si le service redémarre
     labels:
       - traefik.enable=true
       - traefik.http.routers.logistics.rule=PathPrefix(`/logistics`)
@@ -183,3 +186,4 @@ networks:
 
 volumes:
   mysql-data:
+  logistics-data:

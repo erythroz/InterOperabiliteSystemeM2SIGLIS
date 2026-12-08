@@ -1,16 +1,26 @@
 // logistics-service : liste de préparation générée automatiquement, expédition et bon de livraison.
 const express = require('express');
+const fs = require('fs');
 const path = require('path');
 const { logger, connectBus, publish, subscribe } = require('./common');
 
 const log = logger('LOGISTIQUE');
 const PORT = process.env.PORT || 3000;
 
-// Liste de préparation en mémoire (suffisant pour le prototype)
+// Liste de préparation, sauvegardée dans un fichier (volume Docker) pour survivre à un redémarrage
+const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data', 'preparation.json');
 const orders = new Map();
+try {
+  for (const o of JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'))) orders.set(o.order_id, o);
+} catch { /* premier démarrage : pas encore de fichier */ }
+function save() {
+  fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
+  fs.writeFileSync(DATA_FILE, JSON.stringify([...orders.values()]));
+}
 
 (async () => {
   const channel = await connectBus(log);
+  if (orders.size) log('PREPARATION', `${orders.size} commande(s) rechargée(s) après redémarrage`);
 
   // ④ order.confirmed : la commande arrive dans la liste de préparation
   await subscribe(channel, 'logistics_queue', ['order.confirmed'], async (msg) => {
@@ -20,8 +30,9 @@ const orders = new Map();
       boutique_id: msg.boutique_id,
       lines: msg.lines,
       status: 'A_PREPARER',
-      received_at: new Date().toLocaleTimeString('fr-FR'),
+      received_at: new Date().toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris' }),
     });
+    save();
     log('PREPARATION', `Commande ${msg.order_id} de ${msg.boutique_id} ajoutée à la liste de préparation`);
   }, log);
 
@@ -43,6 +54,7 @@ const orders = new Map();
 
     order.bl_number = `BL-${order.order_id}-${Date.now().toString().slice(-5)}`;
     order.status = 'EXPEDIEE';
+    save();
     publish(channel, 'order.shipped', {
       supplier: 'surfwear',
       order_id: order.order_id,

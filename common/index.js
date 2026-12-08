@@ -5,7 +5,7 @@ const crypto = require('crypto');
 const EXCHANGE = 'event_bus';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const now = () => new Date().toISOString().replace('T', ' ').substring(0, 19);
+const now = () => new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Paris' }); // AAAA-MM-JJ HH:MM:SS, heure de Paris
 
 // Format de log commun : [date] [SERVICE] [ACTION] message
 function logger(service) {
